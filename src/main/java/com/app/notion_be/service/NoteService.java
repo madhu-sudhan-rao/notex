@@ -1,9 +1,15 @@
 package com.app.notion_be.service;
 
 
+import com.app.notion_be.dto.AddCollaboratorsDTO;
 import com.app.notion_be.dto.CreateNoteDTO;
+import com.app.notion_be.dto.GetCollaboratorsListDTO;
+import com.app.notion_be.dto.UpdateNoteDTO;
+import com.app.notion_be.enums.Visibility;
 import com.app.notion_be.exception.BadRequestException;
+import com.app.notion_be.exception.ResourceNotFoundException;
 import com.app.notion_be.mapper.NoteMapper;
+import com.app.notion_be.model.Collaborator;
 import com.app.notion_be.model.Note;
 import com.app.notion_be.model.User;
 import com.app.notion_be.repository.NoteRepository;
@@ -16,9 +22,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
+import java.util.*;
 
 @Service
 @AllArgsConstructor
@@ -29,6 +33,7 @@ public class NoteService {
     private final NoteRepository noteRepository;
     private final NoteMapper noteMapper;
     private final MongoTemplate mongoTemplate;
+    private final UserService userService;
 
     public Page<Note> getAllNotesByUserId(String userId, String title, Date createdAfter, Date createdBefore, int page, int pageSize) {
 
@@ -63,9 +68,6 @@ public class NoteService {
         List<Note> notes = mongoTemplate.find(query, Note.class);
         long total = mongoTemplate.count(query.skip(0).limit(0), Note.class);
 
-
-
-
         return new PageImpl<>(notes, pageable, total);
     }
 
@@ -76,11 +78,47 @@ public class NoteService {
 
     private Note buildNote(CreateNoteDTO createNoteDTO, User user, Date createdAt) {
         Note note = noteMapper.toEntity(createNoteDTO);
+        note.setOwnerId(user.getId());
+        note.setVersion((long) 0.0);
+        note.setVisibility(Visibility.valueOf("PRIVATE"));
         note.setUserId(user.getId());
         note.setCreatedAt(createdAt);
+        note.setLastEditedBy(user.getId());
 
         return note;
     }
+
+    public Note getNoteByIdAndUserId(String noteId, String userId) {
+        Query query = new Query();
+        query.addCriteria(
+                new Criteria().andOperator(
+                        Criteria.where("id").is(noteId),
+                        new Criteria().orOperator(
+                                Criteria.where("userId").is(userId),
+                                Criteria.where("collaborators.userId").is(userId)
+                        )
+                )
+        );
+
+        Note note = Optional.ofNullable(mongoTemplate.findOne(query, Note.class)).orElseThrow(
+                () -> new ResourceNotFoundException("Note not found")
+        );
+        return  note;
+
+    }
+
+    public Note updateNote(String noteId, String userId , UpdateNoteDTO updateNoteDTO) {
+        Note note = getNoteByIdAndUserId(noteId, userId);
+
+        note.setTitle(updateNoteDTO.getTitle());
+        note.setContent(updateNoteDTO.getContent());
+        note.setUpdatedAt(new Date());
+        note.setLastEditedBy(userId);
+
+        return noteRepository.save(note);
+
+    }
+
 
 
     public List<Note> bulkCreateNote(List<CreateNoteDTO> createNoteDTOs, User user) {
@@ -90,6 +128,82 @@ public class NoteService {
 
 
         return noteRepository.saveAll(notes);
+
+    }
+
+    public List<Collaborator> addCollaboratorsToNote(
+            List<AddCollaboratorsDTO> addCollaboratorsDTOS,
+            String noteId,
+            String userId
+    ) {
+        // for every dto
+        // i need to fetch the collaborator's id
+        // then attach to the note's collaborators list
+
+        List<Collaborator> collaborators = addCollaboratorsDTOS.stream()
+
+                .map(dto -> {
+                    String collaboratorMail = dto.getEmail();
+                    User existingUser = userService.getUserByEmail(collaboratorMail);
+
+                    if(existingUser == null) {
+                        return null;
+                    }
+
+                    String existingUserId = existingUser.getId();
+                    Collaborator collaborator = new Collaborator();
+
+                    collaborator.setRole(dto.getRole());
+                    collaborator.setUserId(existingUserId);
+
+                    return collaborator;
+                })
+                .filter(Objects::nonNull)
+                .toList();
+
+        // get the note by id
+        Note note = noteRepository.findById(noteId).orElseThrow(() -> new BadRequestException("Note is not found."));
+
+        note.setCollaborators(collaborators);
+        noteRepository.save(note);
+
+        return collaborators;
+    }
+
+    public List<GetCollaboratorsListDTO> getCollaboratorsOfNote(
+            String noteId,
+            String userId
+    ) {
+        Query query = new Query();
+
+        query.addCriteria(
+                new Criteria().andOperator(
+                        Criteria.where("id").is(noteId),
+                        new Criteria().orOperator(
+                                Criteria.where("ownerId").is(userId),
+                                Criteria.where("collaborators.userId").is(userId)
+
+                        )
+                )
+        );
+
+        Note note = Optional.ofNullable(mongoTemplate.findOne(query, Note.class)).orElseThrow(
+                () -> new ResourceNotFoundException("Note not found.")
+        );
+
+        List<GetCollaboratorsListDTO> getCollaboratorsListDTOS = note.getCollaborators().stream().map(
+                collaborator -> {
+                    User user = userService.getUserById(collaborator.getUserId());
+                    GetCollaboratorsListDTO collaboratorsListDTO = new GetCollaboratorsListDTO();
+                    collaboratorsListDTO.setRole(collaborator.getRole());
+                    collaboratorsListDTO.setName(user.getName());
+                    collaboratorsListDTO.setEmail(user.getEmail());
+
+                    return collaboratorsListDTO;
+                }
+        ).toList();
+
+        return getCollaboratorsListDTOS;
 
     }
 
@@ -105,5 +219,6 @@ public class NoteService {
             throw new BadRequestException("Maximum " + MAX_BULK_NOTES + " notes allowed per request" );
         }
     }
+
 
 }

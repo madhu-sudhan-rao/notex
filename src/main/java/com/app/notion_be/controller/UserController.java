@@ -15,7 +15,8 @@ import java.util.Date;
 import java.util.List;
 
 @RestController
-@RequestMapping("/users")
+@CrossOrigin
+@RequestMapping("/api/users")
 public class UserController {
 
     private MongoTemplate mongoTemplate;

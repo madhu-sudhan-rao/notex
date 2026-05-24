@@ -16,4 +16,7 @@ public interface NoteRepository extends MongoRepository<Note, String> {
             String title,
             Pageable pageable
     );
+
+
+    Note findByUserIdAndId(String userId, String id);
 }

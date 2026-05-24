@@ -54,6 +54,11 @@ public class UserService {
         return userRepository.findByEmail(email).orElse(null);
     }
 
+    public User getUserById(String userId) {
+        User user = userRepository.findById(userId).orElseThrow(() -> new ResourceNotFoundException("User not found."));
+        return  user;
+    }
+
     public boolean isUserAlreadyExists(String email) {
         return userRepository.findByEmail(email).isPresent();
     }

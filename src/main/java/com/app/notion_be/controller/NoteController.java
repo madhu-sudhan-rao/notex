@@ -1,8 +1,9 @@
 package com.app.notion_be.controller;
 
 
-import com.app.notion_be.dto.ApiResponse;
-import com.app.notion_be.dto.CreateNoteDTO;
+import com.app.notion_be.dto.*;
+import com.app.notion_be.enums.CollaboratorRole;
+import com.app.notion_be.model.Collaborator;
 import com.app.notion_be.model.Note;
 import com.app.notion_be.model.User;
 import com.app.notion_be.repository.NoteRepository;
@@ -18,12 +19,11 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 @RestController
-@RequestMapping("/notes")
+@RequestMapping("/api/notes")
 public class NoteController {
-
-    private final NoteRepository noteRepository;
 
     private final UserService userService;
     private final NoteService noteService;
@@ -34,7 +34,6 @@ public class NoteController {
             UserService userService,
             NoteService noteService
     ) {
-        this.noteRepository = noteRepository;
         this.userService = userService;
         this.noteService = noteService;
     }
@@ -83,6 +82,29 @@ public class NoteController {
     }
 
 
+    @PutMapping("/{noteId}")
+    public ResponseEntity<ApiResponse> updateNote(
+            @PathVariable String noteId,
+            @RequestBody UpdateNoteDTO updateNoteDTO,
+            Authentication authentication
+    ) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+
+        Note note = noteService.updateNote(noteId, user.getId(), updateNoteDTO);
+
+        ApiResponse response = new ApiResponse(
+                true,
+                "Data fetched successfully",
+                note,
+                HttpStatus.OK.value()
+        );
+
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+
+    }
+
+
 
     @GetMapping
     public ResponseEntity<ApiResponse> getMyNotes(
@@ -101,6 +123,47 @@ public class NoteController {
                 true,
                 "Data fetched successfully",
                 notes,
+                HttpStatus.OK.value()
+        );
+
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
+    @PatchMapping("/{noteId}/collaborators")
+    private ResponseEntity<ApiResponse> addCollaboratorsToNote(
+            @PathVariable String noteId,
+            @RequestBody List<AddCollaboratorsDTO> addCollaboratorsDTO,
+            Authentication authentication
+    ) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+
+        List<Collaborator> collaborators = noteService.addCollaboratorsToNote(addCollaboratorsDTO, noteId, user.getId());
+
+        ApiResponse response = new ApiResponse(
+                true,
+                "Data fetched successfully",
+                collaborators,
+                HttpStatus.OK.value()
+        );
+
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
+    @GetMapping("/{noteId}/collaborators")
+    private ResponseEntity<ApiResponse> getCollaboratorsOfNote(
+            @PathVariable String noteId,
+            Authentication authentication
+    ) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+
+        List<GetCollaboratorsListDTO> collaborators = noteService.getCollaboratorsOfNote(noteId, user.getId());
+
+        ApiResponse response = new ApiResponse(
+                true,
+                "Data fetched successfully",
+                collaborators,
                 HttpStatus.OK.value()
         );
 

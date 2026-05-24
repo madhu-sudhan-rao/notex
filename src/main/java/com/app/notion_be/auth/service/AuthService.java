@@ -60,6 +60,7 @@ public class AuthService {
         // check email exists
         User existingUser = userService.getUserByEmail(loginRequestDTO.getEmail());
 
+        System.out.println(existingUser.getName());
 
         if(existingUser == null) {
             throw new ResourceNotFoundException("User not found");
