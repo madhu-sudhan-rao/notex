@@ -1,10 +1,7 @@
 package com.app.notion_be.service;
 
 
-import com.app.notion_be.dto.AddCollaboratorsDTO;
-import com.app.notion_be.dto.CreateNoteDTO;
-import com.app.notion_be.dto.GetCollaboratorsListDTO;
-import com.app.notion_be.dto.UpdateNoteDTO;
+import com.app.notion_be.dto.*;
 import com.app.notion_be.enums.Visibility;
 import com.app.notion_be.exception.BadRequestException;
 import com.app.notion_be.exception.ResourceNotFoundException;
@@ -16,6 +13,9 @@ import com.app.notion_be.repository.NoteRepository;
 import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.*;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -37,10 +37,15 @@ public class NoteService {
 
     public Page<Note> getAllNotesByUserId(String userId, String title, Date createdAfter, Date createdBefore, int page, int pageSize) {
 
+
+
         Query query = new Query();
 
         query.addCriteria(
-                Criteria.where("userId").is(userId)
+                new Criteria().orOperator(
+                        Criteria.where("ownerId").is(userId),
+                        Criteria.where("collaborators.userId").is(userId)
+                )
         );
 
         if(title != null && !title.isBlank()) {
@@ -107,6 +112,37 @@ public class NoteService {
 
     }
 
+    public NoteResponseDto getCachedNoteById(String noteId, String userId) {
+        NoteResponseDto noteDto = getNoteDtoById(noteId);
+        verifyNoteAccess(noteDto, userId);
+        return noteDto;
+    }
+
+    @Cacheable(value = "notes:id", key = "#noteId", unless = "#result == null")
+    public NoteResponseDto getNoteDtoById(String noteId) {
+        Note note = noteRepository.findById(noteId)
+                .orElseThrow(() -> new ResourceNotFoundException("Note not found"));
+        return noteMapper.toResponseDto(note);
+    }
+
+    private void verifyNoteAccess(NoteResponseDto note, String userId) {
+        if (note.getUserId() != null && note.getUserId().equals(userId)) {
+            return;
+        }
+        if (note.getOwnerId() != null && note.getOwnerId().equals(userId)) {
+            return;
+        }
+        if (note.getCollaborators() != null) {
+            boolean isCollaborator = note.getCollaborators().stream()
+                    .anyMatch(c -> c.getUserId() != null && c.getUserId().equals(userId));
+            if (isCollaborator) {
+                return;
+            }
+        }
+        throw new ResourceNotFoundException("Note not found");
+    }
+
+    @CacheEvict(value = "notes:id", key = "#noteId")
     public Note updateNote(String noteId, String userId , UpdateNoteDTO updateNoteDTO) {
         Note note = getNoteByIdAndUserId(noteId, userId);
 
@@ -119,6 +155,17 @@ public class NoteService {
 
     }
 
+    @Caching(evict = {
+        @CacheEvict(value = "notes:id", key = "#noteId"),
+        @CacheEvict(value = "notes:collaborators", key = "#noteId")
+    })
+    public void deleteNote(String noteId, String userId) {
+        Note note = getNoteByIdAndUserId(noteId, userId);
+        if (note.getOwnerId() != null && !note.getOwnerId().equals(userId)) {
+            throw new BadRequestException("Only the owner can delete this note");
+        }
+        noteRepository.delete(note);
+    }
 
 
     public List<Note> bulkCreateNote(List<CreateNoteDTO> createNoteDTOs, User user) {
@@ -131,6 +178,10 @@ public class NoteService {
 
     }
 
+    @Caching(evict = {
+        @CacheEvict(value = "notes:id", key = "#noteId"),
+        @CacheEvict(value = "notes:collaborators", key = "#noteId")
+    })
     public List<Collaborator> addCollaboratorsToNote(
             List<AddCollaboratorsDTO> addCollaboratorsDTOS,
             String noteId,
@@ -174,24 +225,24 @@ public class NoteService {
             String noteId,
             String userId
     ) {
-        Query query = new Query();
+        // First check access permission via our secure cached note retrieval!
+        getCachedNoteById(noteId, userId);
 
-        query.addCriteria(
-                new Criteria().andOperator(
-                        Criteria.where("id").is(noteId),
-                        new Criteria().orOperator(
-                                Criteria.where("ownerId").is(userId),
-                                Criteria.where("collaborators.userId").is(userId)
+        // Fetch from cached list
+        return getCollaboratorsListCached(noteId);
+    }
 
-                        )
-                )
+    @Cacheable(value = "notes:collaborators", key = "#noteId", unless = "#result == null")
+    public List<GetCollaboratorsListDTO> getCollaboratorsListCached(String noteId) {
+        Note note = noteRepository.findById(noteId).orElseThrow(
+                () -> new ResourceNotFoundException("Note not found")
         );
 
-        Note note = Optional.ofNullable(mongoTemplate.findOne(query, Note.class)).orElseThrow(
-                () -> new ResourceNotFoundException("Note not found.")
-        );
+        if (note.getCollaborators() == null) {
+            return Collections.emptyList();
+        }
 
-        List<GetCollaboratorsListDTO> getCollaboratorsListDTOS = note.getCollaborators().stream().map(
+        return note.getCollaborators().stream().map(
                 collaborator -> {
                     User user = userService.getUserById(collaborator.getUserId());
                     GetCollaboratorsListDTO collaboratorsListDTO = new GetCollaboratorsListDTO();
@@ -202,9 +253,6 @@ public class NoteService {
                     return collaboratorsListDTO;
                 }
         ).toList();
-
-        return getCollaboratorsListDTOS;
-
     }
 
 

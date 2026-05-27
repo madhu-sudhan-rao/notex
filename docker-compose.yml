@@ -4,28 +4,32 @@ services:
   mongodb:
     image: mongo:8
     container_name: notion_mongodb
-
     ports:
       - "27017:27017"
-
     volumes:
       - mongo_data:/data/db
 
-  app:
-    build: .
-
-    container_name: notion_backend
-
+  redis:
+    image: redis:7-alpine
+    container_name: notion_redis
     ports:
-      - "9090:9090"
-
-    depends_on:
-      - mongodb
-
+      - "6379:6379"
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
     restart: always
 
+  app:
+    build: .
+    container_name: notion_backend
+    ports:
+      - "9090:9090"
+    depends_on:
+      - mongodb
+      - redis
+    restart: always
     environment:
       SPRING_DATA_MONGODB_URI: mongodb://mongodb:27017/notion_db
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
 
 volumes:
   mongo_data:

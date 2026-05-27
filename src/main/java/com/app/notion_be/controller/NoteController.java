@@ -12,6 +12,7 @@ import com.app.notion_be.service.NoteService;
 import com.app.notion_be.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -104,6 +105,46 @@ public class NoteController {
 
     }
 
+    @GetMapping("/{noteId}")
+    public ResponseEntity<ApiResponse> getNoteById(
+            @PathVariable String noteId,
+            Authentication authentication
+    ) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+
+        NoteResponseDto noteResponse = noteService.getCachedNoteById(noteId, user.getId());
+
+        ApiResponse response = new ApiResponse(
+                true,
+                "Note fetched successfully",
+                noteResponse,
+                HttpStatus.OK.value()
+        );
+
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
+    @DeleteMapping("/{noteId}")
+    public ResponseEntity<ApiResponse> deleteNote(
+            @PathVariable String noteId,
+            Authentication authentication
+    ) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+
+        noteService.deleteNote(noteId, user.getId());
+
+        ApiResponse response = new ApiResponse(
+                true,
+                "Note deleted successfully",
+                null,
+                HttpStatus.OK.value()
+        );
+
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
 
 
     @GetMapping
@@ -153,9 +194,11 @@ public class NoteController {
     @GetMapping("/{noteId}/collaborators")
     private ResponseEntity<ApiResponse> getCollaboratorsOfNote(
             @PathVariable String noteId,
-            Authentication authentication
+            @RequestHeader HttpHeaders headers
     ) {
-        String email = authentication.getName();
+        String email = headers.get("X-Email").get(0);
+        System.out.println("Header " + email);
+
         User user = userService.getUserByEmail(email);
 
         List<GetCollaboratorsListDTO> collaborators = noteService.getCollaboratorsOfNote(noteId, user.getId());

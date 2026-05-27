@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: notion_be
+  data:
+    mongodb:
+      uri: ${SPRING_DATA_MONGODB_URI:mongodb+srv://madhusudhanrao391_db_user:VWkrS2sqSjvZnhKn@notion.36bziup.mongodb.net/notion_db?retryWrites=true&w=majority}
+    redis:
+      host: ${SPRING_REDIS_HOST:localhost}
+      port: ${SPRING_REDIS_PORT:6379}
+  cache:
+    type: redis
+
+server:
+  port: 9090
